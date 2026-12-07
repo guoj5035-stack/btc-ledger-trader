@@ -14,16 +14,20 @@
 # Strategy in one paragraph (see STRATEGY.md for the full rules): mirror
 # the ledger exactly in integers (BTC balance, quantities, cost basis,
 # pending orders settling at the next candle's open); open 20% positions
-# only in slow uptrend regimes (EMA 12 above EMA 48 with a rising
-# EMA 48, 48-step return clearing a volatility-scaled hurdle, top-2
+# only in slow uptrend regimes (EMA 16 above EMA 64 with a rising
+# EMA 64, 48-step return clearing a volatility-scaled hurdle, top-2
 # cross-sectional strength, pullback-or-breakout timing, three
-# consecutive confirmations); pyramid winners by +20% per +2% net gain
-# up to 60% exposure; cut failed entries at -1.2% net, lock breakeven
-# after +3% peak gains, exit on slow regime flips or a wide 3-6%
-# catastrophe stop, flatten everything if equity drawdown reaches 2%;
-# stop opening positions in the last 24 steps; and run one small
-# qualification round trip if no trade has filled by step 210 so the
-# entry always clears the one-trade bar.
+# consecutive confirmations, 24-step volatility at most 0.70%);
+# pyramid winners by +20% per +2% net gain (at most three adds, 60%
+# per asset, 80% total exposure); sell 30% of a position once at +3.5%
+# net gain to bank part of the move; cut failed entries at -1.2% net,
+# lock breakeven after +2.5% peak gains, exit on slow regime flips or
+# a wide 3-6% catastrophe stop, flatten everything if equity drawdown
+# reaches 3%; wait 32 steps after an exit before re-entering the same
+# asset; stop opening positions in the last 24 steps; and run one
+# small qualification round trip if no trade has filled — from step
+# 180 whenever the calmest asset's volatility is at most 0.35%, else
+# from step 210 — so the entry always clears the one-trade bar.
 
 import json
 import math
@@ -36,45 +40,48 @@ STEP_MS = 900_000
 HOLD = {"action": "hold"}
 
 # --- strategy parameters (see STRATEGY.md) ---
-EMA_FAST = 12
-EMA_SLOW = 48
+EMA_FAST = 16
+EMA_SLOW = 64
 SLOPE_LOOK = 12
 RET_FAST = 24
 RET_SLOW = 48
 ENTRY_RET_SLOW_MIN = 0.012
 ENTRY_RET_FAST_MIN = 0.0
-HURDLE_VOL_MULT = 0.7
+HURDLE_VOL_MULT = 0.9
 BREAKOUT_LOOK = 48
 CONFIRM_STEPS = 3
-EXIT_COOLDOWN = 20
+EXIT_COOLDOWN = 32
 MAX_EPISODES = 3
 MAX_TOTAL_EPISODES = 5
 ENTRY_PCT = 20
-MAX_EXPOSURE = 0.60
+MAX_EXPOSURE = 0.80
 MAX_PER_ASSET = 0.60
-ADDS_MAX = 2
+ADDS_MAX = 3
 ADD_AFTER = 12
 ADD_PROFIT_MIN = 0.020
 INIT_STOP = 0.012
-BE_TRIGGER = 0.030
+BE_TRIGGER = 0.025
 BE_EXIT = 0.002
-REGIME_BUFFER = 0.005
+REGIME_BUFFER = 0.002
 REGIME_RET_EXIT = -0.010
 TRAIL_VOL_MULT = 10.0
 TRAIL_MIN = 0.030
 TRAIL_MAX = 0.060
 PARTIAL_GAIN = 0.035
-BREAKER_DD = 0.020
+PARTIAL_PCT = 30
+BREAKER_DD = 0.030
 COOLDOWN = 24
 REENTRY_RET = 0.012
-VOL_CAP = 0.0090
+VOL_CAP = 0.0070
 TOTAL_STEPS = 288
 NO_ENTRY_LAST = 24
 QUAL_START = 210
 QUAL_DEADLINE = 262
-QUAL_HOLD = 4
-QUAL_TAKE = 0.004
+QUAL_HOLD = 2
+QUAL_TAKE = 0.002
 QUAL_STOP = -0.006
+QUAL_CALM_START = 180
+QUAL_CALM_VOL = 0.0035
 
 
 def _value(qty, price):
@@ -317,7 +324,7 @@ class Bot:
             if regime_flip:
                 return self._place_sell(a, t, 100, "exit")
             if unreal >= PARTIAL_GAIN and pos_frac >= 0.30 and not ep.get("partial"):
-                return self._place_sell(a, t, 20, "partial")
+                return self._place_sell(a, t, PARTIAL_PCT, "partial")
             if ep.get("adds", 0) < ADDS_MAX and \
                     held >= ADD_AFTER * (ep.get("adds", 0) + 1) and \
                     idx <= last_entry_idx and idx > self.breaker_until and \
@@ -339,6 +346,13 @@ class Bot:
                 return self._place_buy(a, t, 20, "qual")
             if a == qual_asset and crash_guard and idx <= 280:
                 return self._place_buy(a, t, 20, "qual")
+        if self.filled == 0 and not any_pending and idx >= QUAL_CALM_START and \
+                idx < QUAL_START:
+            if self.snap_vol:
+                qa = min(self.snap_vol, key=lambda x: self.snap_vol[x])
+                if a == qa and self.snap_vol[qa] <= QUAL_CALM_VOL and \
+                        (ret_f is None or ret_f > -0.01):
+                    return self._place_buy(a, t, 20, "qual")
         ret_min = ENTRY_RET_SLOW_MIN
         if idx <= self.caution_until:
             ret_min = max(ret_min, REENTRY_RET)
