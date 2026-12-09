@@ -17,7 +17,7 @@
 # only in slow uptrend regimes (EMA 16 above EMA 64 with a rising
 # EMA 64, 48-step return clearing a volatility-scaled hurdle, top-2
 # cross-sectional strength, pullback-or-breakout timing, three
-# consecutive confirmations, 24-step volatility at most 0.70%);
+# consecutive confirmations, 24-step volatility at most 0.60%);
 # pyramid winners by +20% per +2% net gain (at most three adds, 60%
 # per asset, 80% total exposure); sell 30% of a position once at +3.5%
 # net gain to bank part of the move; cut failed entries at -1.2% net,
@@ -47,7 +47,7 @@ RET_FAST = 24
 RET_SLOW = 48
 ENTRY_RET_SLOW_MIN = 0.012
 ENTRY_RET_FAST_MIN = 0.0
-HURDLE_VOL_MULT = 0.9
+HURDLE_VOL_MULT = 1.3
 BREAKOUT_LOOK = 48
 CONFIRM_STEPS = 3
 EXIT_COOLDOWN = 32
@@ -72,7 +72,7 @@ PARTIAL_PCT = 30
 BREAKER_DD = 0.030
 COOLDOWN = 24
 REENTRY_RET = 0.012
-VOL_CAP = 0.0070
+VOL_CAP = 0.0060
 TOTAL_STEPS = 288
 NO_ENTRY_LAST = 24
 QUAL_START = 210

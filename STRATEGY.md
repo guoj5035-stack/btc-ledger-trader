@@ -62,7 +62,7 @@ the confirmation count):
 - **Regime:** the 16-step EMA of closes is above the 64-step EMA, and
   the 64-step EMA is higher than it was 12 steps ago.
 - **Momentum hurdle:** the 48-step return is at least the larger of
-  +1.2% and 0.9 × (24-step volatility × √48) — a volatility-scaled
+  +1.2% and 1.3 × (24-step volatility × √48) — a volatility-scaled
   hurdle, so noisier markets must show proportionally more trend to
   clear the ~0.6% round-trip fee with margin — and the 24-step return
   is non-negative.
@@ -73,7 +73,7 @@ the confirmation count):
 - **Leadership:** the asset ranks in the top two of the three by
   snapshot 48-step return, with a positive snapshot return.
 - **Volatility gate:** 24-step realised volatility (standard deviation
-  of log returns) is at most 0.70% per step.
+  of log returns) is at most 0.60% per step.
 - **Churn budgets:** at least 32 steps have passed since this asset's
   last exit, fewer than 3 entry episodes have been used on this asset,
   and fewer than 5 entry episodes in total. In a persistent trend one
@@ -260,6 +260,76 @@ input):
 - **Qualification stress:** 198/198 down/flat/crash windows and
   60/60 missing-candle windows produced at least one filled trade.
 
+## What changed in v4, and the real-history validation behind it
+
+v4 changes exactly two entry-gate parameters relative to the v2 +
+qualification-fix variant above: the momentum hurdle multiplier
+0.9 → 1.3 and the volatility gate 0.70% → 0.60% per step. Entries
+must now show a stronger 48-step trend relative to recent volatility
+and may not open in noisier conditions. Nothing else changes —
+ledger mirror, sizing, pyramiding, exits, breaker and the
+qualification trade are untouched.
+
+The change was selected on real market history, not on the practice
+window. One year of 15-minute candles for BTC, ETH, SOL and RAY
+(December 2025 – December 2026, Binance public data) was converted
+to BTC-quoted candles with the harness's exact derivation formula,
+giving 362 rolling 288-step windows (121 of them non-overlapping).
+Each window was run with a fresh bot, matching the cold start of
+the final grading window. Real 3-day BTC-quoted windows are much
+quieter than the practice window: median per-asset drift is
+slightly negative, median per-step volatility is about 0.22%, and
+only about 13% of windows contain an asset trending 8% or more.
+On such windows most trend entries lose money after the 0.3% fee
+and the drawdown multiplier; a stricter entry gate keeps the bot
+out of marginal entries while still admitting strong trends.
+
+Results against the v2 + qualification-fix variant (362 real
+windows; shipped `main.py` verified decision-identical to the
+research core on the practice window, synthetic seeds with missing
+candles and malformed lines, and blank input):
+
+- **Real windows, full set:** median 0.9962 vs 0.9943, mean 0.9944
+  vs 0.9925, 10th percentile 0.9868 vs 0.9837, 90th percentile
+  0.9982 vs 0.9981, median drawdown 0.24% vs 0.38%; paired mean
+  difference +0.0019 (168 windows better, 51 worse, 143 tied).
+- **Split-half by time:** the gain holds in both the older and the
+  newer half (paired mean +0.0025 and +0.0013; median and mean
+  above the previous variant in both). The newer half's 90th
+  percentile is 0.0003 lower — at the 90th percentile both bots
+  score at the qualification-cost ceiling, so this is noise-level.
+- **Trend windows** (47 windows where some asset drifted at least
+  8%): mean 0.9931 vs 0.9926 and median 0.9939 vs 0.9925 — the
+  stricter gate does not sacrifice average capture even there,
+  though the single best trend window is lower (1.0146 vs 1.0237).
+- **Synthetic suite** (1,380 runs per seed set, two disjoint seed
+  sets): median 0.9943/0.9941 vs 0.9927/0.9917, 10th percentile
+  0.9715/0.9707 vs 0.9683/0.9670, 90th percentile 1.0724/1.0673 vs
+  1.0732/1.0686 — upside capture is essentially preserved while
+  the downside improves.
+- **Practice window** (kit local grader): 0.984203 vs 1.021741
+  (6 trades, drawdown 0.79%). The practice window is an unusually
+  smooth, strong alt-trend window — exactly the regime where a
+  stricter gate forfeits some capture. It is one window among the
+  362 real ones, and the broad real-window evidence, including the
+  trend subset above, favours the stricter gate; the deficit is
+  disclosed here rather than hidden.
+- **Sensitivity:** ±30% perturbations of eight key parameters move
+  the real-window median by at most 0.0019 — the choice is not a
+  knife-edge fit.
+- **Qualification:** at least one filled trade in all 362 real
+  windows, 198/198 synthetic down/flat/crash stress windows and
+  60/60 missing-candle windows.
+
+More aggressive selectivity (higher hurdles, more confirmations,
+late-window exposure decay) scored still higher on real windows
+but cut the synthetic 90th percentile by 0.005–0.03, failing the
+pre-set bar that upside capture must be preserved; v4 is the
+strictest gate that keeps synthetic upside intact. A pure
+qualification-only bot (never trading on trend) would score
+higher still on historical real windows (median 0.9977) but
+forfeits all trend capture and fails the same upside bar.
+
 ## Known limitations
 
 - The strategy is long-only slow momentum: in a sharp V-reversal it
@@ -278,8 +348,14 @@ input):
   their lines arrive; sizing therefore uses an estimate within a
   fraction of a percent of the market's exact total. Thresholds are
   spaced widely enough that this does not flip decisions in testing.
-- Parameters were selected on synthetic regimes calibrated to the
-  practice window's volatility scale, not fitted to its price path.
+- Base parameters were selected on synthetic regimes calibrated to
+  the practice window's volatility scale, not fitted to its price
+  path; the v4 entry gates were then re-selected on a year of real
+  15-minute history with split-half discipline (a change had to win
+  in both the older and newer halves). Real windows are still
+  historical: if the final window's regime differs from the past
+  year's mix — for example a smooth practice-like alt trend — the
+  stricter gate will capture less than a looser one would.
   If the final window trends smoothly, a more aggressive bot may
   capture more; if it chops or falls, this bot's fee and drawdown
   discipline is designed to keep its score near 1.0 while qualifying.
